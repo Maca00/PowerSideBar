@@ -199,17 +199,15 @@ public partial class SidebarViewModel : ObservableObject
         SelectedShortcut = item;
         item.IsSelected = true;
         CurrentUrl = item.Url;
-        TabSwitchRequested?.Invoke(item);
 
+        // Expand / width first so AppBar reservation uses the new CurrentWidth and
+        // SelectedShortcut.OverlayMode (OnWidthChanged → SnapPlacementLikeClick).
         if (!IsExpanded)
-        {
             ToggleExpand();
-        }
         else
-        {
-            // Tab changed while expanded — apply per-tab width
             WidthChanged?.Invoke(CurrentWidth);
-        }
+
+        TabSwitchRequested?.Invoke(item);
     }
 
     [RelayCommand]

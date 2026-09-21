@@ -59,9 +59,6 @@ internal sealed class AppBarManager
         Register(window, widthPx, widthWpf, dpiScale, dockLeft);
     }
 
-    /// <summary>
-    /// Registers the window as an AppBar docked to the configured edge.
-    /// </summary>
     public void Register(Window window, int widthPx, bool dockLeft = false) =>
         Register(window, widthPx, widthPx, 1.0, dockLeft);
 
@@ -69,7 +66,6 @@ internal sealed class AppBarManager
     {
         _edge = dockLeft ? ABE.LEFT : ABE.RIGHT;
 
-        // Prevent duplicate registration (would add duplicate WndProc hooks)
         if (_isRegistered)
         {
             SetPosition(widthPx, widthWpf, dpiScale);
@@ -97,31 +93,39 @@ internal sealed class AppBarManager
         SetPosition(widthPx, widthWpf, dpiScale);
     }
 
-    /// <summary>
-    /// Clears the last-rect cache so the next SetPosition always reapplies geometry.
-    /// </summary>
     public void InvalidatePlacement()
     {
         _hasLastAppBarRect = false;
     }
 
     /// <summary>
+    /// How many physical pixels the shell work area is inset from the dock edge
+    /// (should match the reserved AppBar thickness).
+    /// </summary>
+    public int GetWorkAreaInsetPx()
+    {
+        var info = MonitorHelper.Resolve(_monitorDeviceName);
+        if (_edge == ABE.LEFT)
+            return Math.Max(0, info.WorkArea.Left - info.Bounds.Left);
+        return Math.Max(0, info.Bounds.Right - info.WorkArea.Right);
+    }
+
+    /// <summary>
     /// When true, HWND may float outside the reserved AppBar strip (overlay panel).
-    /// Disables WM_WINDOWPOSCHANGING clamp for the whole overlay session — not just
-    /// the SetWindowPos call — so a later WPF Width layout pass cannot shrink us back.
     /// </summary>
     public void SetOverlayFloating(bool floating) => _clampWindowPos = !floating;
 
     /// <summary>
-    /// Physical AppBar rect for the current monitor/edge (work-area height).
-    /// Used to overwrite WM_DPICHANGED's suggested rect so WPF does not center us.
+    /// Visible HWND rect for the target monitor (work-area clipped vertically).
     /// </summary>
-    public RECT GetProposedRect(int widthPx) =>
-        GetTargetRect(Math.Max(1, widthPx));
+    public RECT GetProposedRect(int widthPx)
+    {
+        var info = MonitorHelper.Resolve(_monitorDeviceName);
+        var monitor = info.Bounds;
+        var shell = BuildEdgeRect(monitor, Math.Max(1, widthPx), monitor.Top, monitor.Bottom);
+        return ClipToWorkArea(shell, info.WorkArea);
+    }
 
-    /// <summary>
-    /// True when the HWND already matches <paramref name="expected"/> (within tolerance).
-    /// </summary>
     public bool HwndMatchesRect(RECT expected, int tolerancePx = 3)
     {
         if (_hWnd == IntPtr.Zero)
@@ -137,62 +141,115 @@ internal sealed class AppBarManager
     }
 
     public void SetPosition(int widthPx) =>
-        SetPosition(widthPx, _logicalWidthWpf, MonitorHelper.GetDpiScale(_monitorDeviceName));
+        ReapplyStoredPosition(widthPx);
+
+    /// <summary>
+    /// Recompute thickness from the last placement DPI (window scale used by
+    /// SnapPlacementLikeClick), not the monitor DPI — those can disagree at 125%
+    /// and would reregister the AppBar at the wrong width on ABN_POSCHANGED.
+    /// </summary>
+    private int ResolveWidthPx(int fallbackPx)
+    {
+        var dpi = _dpiScale >= 0.25 ? _dpiScale : MonitorHelper.GetDpiScale(_monitorDeviceName);
+        if (dpi < 0.25 || _logicalWidthWpf < 1)
+            return Math.Max(1, fallbackPx);
+
+        return Math.Max(1, (int)Math.Round(_logicalWidthWpf * dpi, MidpointRounding.AwayFromZero));
+    }
+
+    private void ReapplyStoredPosition(int? widthPxOverride = null)
+    {
+        var dpi = _dpiScale >= 0.25 ? _dpiScale : MonitorHelper.GetDpiScale(_monitorDeviceName);
+        if (dpi < 0.25)
+            dpi = 1.0;
+
+        var widthPx = widthPxOverride is int w && w > 0
+            ? ResolveWidthPx(w)
+            : ResolveWidthPx(_currentWidthPx);
+
+        SetPosition(widthPx, _logicalWidthWpf, dpi);
+    }
 
     /// <summary>
     /// Sets the AppBar position and reserves screen space.
-    /// <paramref name="widthWpf"/> is the logical DIP width (must stay stable across DPI
-    /// changes — never derive it from HWND pixels / old DPI).
+    /// <paramref name="widthPx"/> is the thickness asked of the shell (SETPOS).
+    /// <paramref name="hwndWidthPx"/> overrides the visible HWND width when the shell
+    /// needs a compensated ask (DPI quirks) but the window must stay at the real size.
     /// </summary>
-    public void SetPosition(int widthPx, double widthWpf, double dpiScale)
+    public void SetPosition(int widthPx, double widthWpf, double dpiScale, int? hwndWidthPx = null)
     {
         if (!_isRegistered || _window == null || _isSettingPosition)
             return;
 
         widthPx = Math.Max(1, widthPx);
+        dpiScale = dpiScale > 0 ? dpiScale : 1.0;
+        widthWpf = Math.Max(1, widthWpf);
+        var visualPx = Math.Max(1, hwndWidthPx ?? widthPx);
+
+        // Width change on an existing AppBar: drop and recreate so Explorer releases the
+        // previous strip before applying the new thickness (push expand/collapse).
+        if (_currentWidthPx > 0 && _currentWidthPx != visualPx)
+        {
+            var window = _window;
+            var dockLeft = IsDockedLeft;
+            var keepFloating = !_clampWindowPos;
+            Unregister();
+            Register(window, visualPx, widthWpf, dpiScale, dockLeft);
+            if (keepFloating)
+                SetOverlayFloating(true);
+            // If shell ask differs from visual (compensation), apply it now.
+            if (widthPx != visualPx)
+                SetPosition(widthPx, widthWpf, dpiScale, visualPx);
+            return;
+        }
+
         _isSettingPosition = true;
-        _currentWidthPx = widthPx;
-        _logicalWidthWpf = Math.Max(1, widthWpf);
-        _dpiScale = dpiScale > 0 ? dpiScale : 1.0;
+        _currentWidthPx = visualPx;
+        _logicalWidthWpf = widthWpf;
+        _dpiScale = dpiScale;
         var changed = false;
 
         try
         {
-            var target = GetTargetRect(widthPx);
+            var info = MonitorHelper.Resolve(_monitorDeviceName);
+            var monitor = info.Bounds;
+            // Full monitor edge — never rcWork height — for QUERYPOS/SETPOS.
+            var shellRect = BuildEdgeRect(monitor, widthPx, monitor.Top, monitor.Bottom);
 
             var abd = NewAppBarData();
             abd.uEdge = _edge;
-            abd.rc = target;
+            abd.rc = shellRect;
 
-            // Let the shell resolve conflicts with other AppBars (taskbar, etc.)
             SHAppBarMessage(ABM.QUERYPOS, ref abd);
+            // Restore thickness + full-height edge (drop QUERYPOS vertical shrink).
+            abd.rc = shellRect;
 
-            // QUERYPOS often rewrites onto the primary monitor — re-assert our target.
-            abd.rc = target;
-
-            // Skip no-op updates — POSCHANGED / WINDOWPOSCHANGED would otherwise loop forever
+            var hwndShell = BuildEdgeRect(monitor, visualPx, monitor.Top, monitor.Bottom);
+            var hwndRect = ClipToWorkArea(hwndShell, info.WorkArea);
             if (_hasLastAppBarRect &&
-                _lastAppBarRect.Left == abd.rc.Left &&
-                _lastAppBarRect.Top == abd.rc.Top &&
-                _lastAppBarRect.Right == abd.rc.Right &&
-                _lastAppBarRect.Bottom == abd.rc.Bottom)
+                _lastAppBarRect.Left == hwndRect.Left &&
+                _lastAppBarRect.Top == hwndRect.Top &&
+                _lastAppBarRect.Right == hwndRect.Right &&
+                _lastAppBarRect.Bottom == hwndRect.Bottom &&
+                widthPx == visualPx)
             {
-                ApplyWindowRect(abd.rc);
+                ApplyWindowRect(hwndRect);
                 return;
             }
 
-            // MSDN order: SETPOS first, then move the HWND to match
             SHAppBarMessage(ABM.SETPOS, ref abd);
-            abd.rc = target;
+            // Shell may shrink again — re-assert full edge and commit once more so the
+            // secondary-monitor work area tracks our reserved width correctly.
+            abd.rc = shellRect;
             SHAppBarMessage(ABM.SETPOS, ref abd);
-            abd.rc = target;
 
-            // Publish the rect before ApplyWindowRect so WM_WINDOWPOSCHANGING
-            // clamps any WPF follow-up resize to this geometry.
-            _lastAppBarRect = abd.rc;
+            // Refresh work area after reservation so vertical HWND clip matches Explorer.
+            info = MonitorHelper.Resolve(_monitorDeviceName);
+            hwndRect = ClipToWorkArea(hwndShell, info.WorkArea);
+            _lastAppBarRect = hwndRect;
             _hasLastAppBarRect = true;
 
-            ApplyWindowRect(abd.rc);
+            ApplyWindowRect(hwndRect);
             changed = true;
         }
         finally
@@ -209,18 +266,24 @@ internal sealed class AppBarManager
         }
     }
 
-    private RECT GetTargetRect(int widthPx)
+    private static RECT ClipToWorkArea(RECT shellRect, RECT workArea)
     {
-        var info = MonitorHelper.Resolve(_monitorDeviceName);
-        var monitor = info.Bounds;
-        var top = info.WorkArea.Top;
-        var bottom = info.WorkArea.Bottom;
+        var top = Math.Max(shellRect.Top, workArea.Top);
+        var bottom = Math.Min(shellRect.Bottom, workArea.Bottom);
         if (bottom <= top)
-        {
-            top = monitor.Top;
-            bottom = monitor.Bottom;
-        }
+            return shellRect;
 
+        return new RECT
+        {
+            Left = shellRect.Left,
+            Top = top,
+            Right = shellRect.Right,
+            Bottom = bottom,
+        };
+    }
+
+    private RECT BuildEdgeRect(RECT monitor, int widthPx, int top, int bottom)
+    {
         if (_edge == ABE.LEFT)
         {
             return new RECT
@@ -241,11 +304,6 @@ internal sealed class AppBarManager
         };
     }
 
-    /// <summary>
-    /// Moves the HWND in physical pixels only. WPF Width/Height are set by the
-    /// caller after DPI has settled (see SnapPlacementLikeClick) — writing them
-    /// here with a stale scale is what produced tiny/huge bars.
-    /// </summary>
     private void ApplyWindowRect(RECT rc)
     {
         if (_hWnd == IntPtr.Zero)
@@ -266,6 +324,7 @@ internal sealed class AppBarManager
         SHAppBarMessage(ABM.REMOVE, ref abd);
         _isRegistered = false;
         _hasLastAppBarRect = false;
+        _currentWidthPx = 0;
 
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
@@ -284,7 +343,7 @@ internal sealed class AppBarManager
             {
                 case ABN.POSCHANGED:
                     if (!_isSettingPosition)
-                        SetPosition(_currentWidthPx, _logicalWidthWpf, MonitorHelper.GetDpiScale(_monitorDeviceName));
+                        ReapplyStoredPosition();
                     handled = true;
                     break;
 
@@ -294,7 +353,7 @@ internal sealed class AppBarManager
                         bool fullScreen = (long)lParam != 0;
                         _window.Topmost = !fullScreen;
                         if (!fullScreen && !_isSettingPosition)
-                            SetPosition(_currentWidthPx, _logicalWidthWpf, MonitorHelper.GetDpiScale(_monitorDeviceName));
+                            ReapplyStoredPosition();
                     }
                     handled = true;
                     break;
@@ -310,9 +369,6 @@ internal sealed class AppBarManager
         }
         else if (msg == WM_WINDOWPOSCHANGING)
         {
-            // Stop WPF (DPI suggested rect, layout) from resizing/moving us off the
-            // AppBar strip — except while we apply our own move, or overlay mode which
-            // intentionally floats wider than the reserved strip.
             if (_isRegistered && _hasLastAppBarRect && _clampWindowPos &&
                 !_isSettingPosition && lParam != IntPtr.Zero)
             {
@@ -351,10 +407,7 @@ internal sealed class AppBarManager
         };
     }
 
-    public void RefreshPosition()
-    {
-        SetPosition(_currentWidthPx, _logicalWidthWpf, MonitorHelper.GetDpiScale(_monitorDeviceName));
-    }
+    public void RefreshPosition() => ReapplyStoredPosition();
 
     public void SetDockLeft(bool dockLeft)
     {
@@ -365,7 +418,7 @@ internal sealed class AppBarManager
         _edge = edge;
         _hasLastAppBarRect = false;
         if (_isRegistered)
-            SetPosition(_currentWidthPx, _logicalWidthWpf, MonitorHelper.GetDpiScale(_monitorDeviceName));
+            ReapplyStoredPosition();
     }
 
     public void SyncWindowToAppBar()

@@ -1,14 +1,16 @@
 # Changelog
 
-## 1.0.5 - 2026-09-21
+## 1.0.5 - 2026-09-22
 
 ### Added
 
 - Weather: choose Celsius (°C) or Fahrenheit (°F) in settings (Open-Meteo).
+- Settings: choose which monitor the sidebar docks to (persisted; falls back to primary if disconnected).
 
 ### Fixed
 
 - Tabs: User-Agent now matches the WebView2 Chromium major version (desktop keeps the default UA; mobile spoofs Android with the same Chrome version).
+- AppBar: desktop work area at non-100% DPI — maximized windows stay flush with the tab edge (push and overlay).
 
 ## 1.0.4 - 2026-09-15
 

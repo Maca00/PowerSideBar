@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>Assets\powersidebar.ico</ApplicationIcon>
     <AssemblyName>PowerSideBar</AssemblyName>
     <RootNamespace>PowerSideBar</RootNamespace>
