@@ -46,6 +46,8 @@ public class AppConfig
     public double WeatherLongitude { get; set; } = 2.35;
     public string WeatherTimezone { get; set; } = "Europe/Paris";
     public string WeatherCityName { get; set; } = "Paris";
+    /// <summary>"celsius" or "fahrenheit" — Open-Meteo temperature_unit.</summary>
+    public string WeatherTemperatureUnit { get; set; } = "celsius";
 
     // Shutter (Dooya SHC) settings — filled via Paramètres / config.json only
     public string ShutterHost { get; set; } = string.Empty;

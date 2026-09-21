@@ -152,7 +152,8 @@ public partial class SidebarWindow : Window
                 config.WeatherLatitude,
                 config.WeatherLongitude,
                 config.WeatherTimezone,
-                config.WeatherCityName);
+                config.WeatherCityName,
+                config.WeatherTemperatureUnit);
             _ = _weatherViewModel.RefreshCommand.ExecuteAsync(null);
         }
 
@@ -904,7 +905,8 @@ public partial class SidebarWindow : Window
                         config.WeatherLatitude,
                         config.WeatherLongitude,
                         config.WeatherTimezone,
-                        config.WeatherCityName);
+                        config.WeatherCityName,
+                        config.WeatherTemperatureUnit);
                     WeatherPanelInstance.DataContext = _weatherViewModel;
                 }
 
@@ -1225,6 +1227,9 @@ public partial class SidebarWindow : Window
             _spotifyViewModel.Dispose();
             _spotifyViewModel = null;
         }
+
+        _weatherViewModel?.Dispose();
+        _weatherViewModel = null;
 
         _shutterViewModel?.Dispose();
         _shutterViewModel = null;

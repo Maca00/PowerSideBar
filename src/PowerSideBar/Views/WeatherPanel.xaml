@@ -126,13 +126,25 @@
                                 HorizontalAlignment="Right">
                         <TextBlock Text="{Binding CurrentTemp}"
                                    FontSize="44" FontWeight="Bold"
-                                   HorizontalAlignment="Right"
-                                   Foreground="{Binding CurrentTempMaxValue, Converter={StaticResource TempToBrush}}"/>
+                                   HorizontalAlignment="Right">
+                            <TextBlock.Foreground>
+                                <MultiBinding Converter="{StaticResource TempToBrush}">
+                                    <Binding Path="CurrentTempMaxValue"/>
+                                    <Binding Path="IsFahrenheit"/>
+                                </MultiBinding>
+                            </TextBlock.Foreground>
+                        </TextBlock>
                         <TextBlock Text="{Binding CurrentTempMin}"
                                    FontSize="20" FontWeight="Medium"
                                    HorizontalAlignment="Right"
-                                   Margin="0,-2,0,0"
-                                   Foreground="{Binding CurrentTempMinValue, Converter={StaticResource TempToBrush}, ConverterParameter=Min}"/>
+                                   Margin="0,-2,0,0">
+                            <TextBlock.Foreground>
+                                <MultiBinding Converter="{StaticResource TempToBrush}">
+                                    <Binding Path="CurrentTempMinValue"/>
+                                    <Binding Path="IsFahrenheit"/>
+                                </MultiBinding>
+                            </TextBlock.Foreground>
+                        </TextBlock>
                     </StackPanel>
                 </Grid>
 
@@ -242,16 +254,28 @@
                                     </StackPanel>
 
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center"
-                                                HorizontalAlignment="Right" MinWidth="40">
+                                                HorizontalAlignment="Right" MinWidth="52">
                                         <TextBlock FontSize="22" FontWeight="Bold"
                                                    HorizontalAlignment="Right"
-                                                   Text="{Binding TempMax, StringFormat='{}{0:0}°'}"
-                                                   Foreground="{Binding TempMax, Converter={StaticResource TempToBrush}}"/>
+                                                   Text="{Binding TempMaxText}">
+                                            <TextBlock.Foreground>
+                                                <MultiBinding Converter="{StaticResource TempToBrush}">
+                                                    <Binding Path="TempMax"/>
+                                                    <Binding Path="IsFahrenheit"/>
+                                                </MultiBinding>
+                                            </TextBlock.Foreground>
+                                        </TextBlock>
                                         <TextBlock FontSize="14" FontWeight="Medium"
                                                    HorizontalAlignment="Right"
                                                    Margin="0,2,0,0"
-                                                   Text="{Binding TempMin, StringFormat='{}{0:0}°'}"
-                                                   Foreground="{Binding TempMin, Converter={StaticResource TempToBrush}, ConverterParameter=Min}"/>
+                                                   Text="{Binding TempMinText}">
+                                            <TextBlock.Foreground>
+                                                <MultiBinding Converter="{StaticResource TempToBrush}">
+                                                    <Binding Path="TempMin"/>
+                                                    <Binding Path="IsFahrenheit"/>
+                                                </MultiBinding>
+                                            </TextBlock.Foreground>
+                                        </TextBlock>
                                     </StackPanel>
                                 </Grid>
                             </Border>

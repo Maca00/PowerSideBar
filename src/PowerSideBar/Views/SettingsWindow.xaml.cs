@@ -72,6 +72,7 @@ public partial class SettingsWindow : Window
         _weatherLongitude = _config.WeatherLongitude;
         _weatherTimezone = _config.WeatherTimezone;
         UpdateWeatherCityLabel();
+        SelectTemperatureUnit(_config.WeatherTemperatureUnit);
 
         TxtHueIp.Text = _config.HueBridgeIp;
         TxtHueKey.Text = _config.HueApiKey;
@@ -217,6 +218,17 @@ public partial class SettingsWindow : Window
         if (RbBarWide.IsChecked == true) return 60;
         return 50;
     }
+
+    private void SelectTemperatureUnit(string unit)
+    {
+        var fahrenheit = string.Equals(
+            WeatherService.NormalizeTemperatureUnit(unit), "fahrenheit", StringComparison.Ordinal);
+        RbTempFahrenheit.IsChecked = fahrenheit;
+        RbTempCelsius.IsChecked = !fahrenheit;
+    }
+
+    private string GetSelectedTemperatureUnit() =>
+        RbTempFahrenheit.IsChecked == true ? "fahrenheit" : "celsius";
 
     private void UpdateWeatherCityLabel()
     {
@@ -386,6 +398,7 @@ public partial class SettingsWindow : Window
             _config.WeatherLatitude = _weatherLatitude;
             _config.WeatherLongitude = _weatherLongitude;
             _config.WeatherTimezone = _weatherTimezone.Trim();
+            _config.WeatherTemperatureUnit = GetSelectedTemperatureUnit();
         }
 
         if (enableHue)

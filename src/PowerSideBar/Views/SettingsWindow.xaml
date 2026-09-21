@@ -463,6 +463,17 @@
                                     </Style>
                                 </ListBox.ItemContainerStyle>
                             </ListBox>
+
+                            <TextBlock Text="{loc:Loc Key=settings.weather.unit}"
+                                       Style="{StaticResource FieldLabel}" Margin="0,14,0,10"/>
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="RbTempCelsius" GroupName="WeatherTempUnit"
+                                             Content="{loc:Loc Key=settings.weather.unit.celsius}"
+                                             Style="{StaticResource BarWidthRadio}"/>
+                                <RadioButton x:Name="RbTempFahrenheit" GroupName="WeatherTempUnit"
+                                             Content="{loc:Loc Key=settings.weather.unit.fahrenheit}"
+                                             Style="{StaticResource BarWidthRadio}"/>
+                            </StackPanel>
                         </StackPanel>
                     </StackPanel>
 
