@@ -38,8 +38,6 @@ public partial class SidebarWindow : Window
 
     private const string DragDropFormat = "ShortcutItem";
     private const string GroupDragDropFormat = "ShortcutGroup";
-    private const string MobileUserAgent = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
-    private const string DesktopUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
     private static readonly SolidColorBrush GroupHighlightBrush = CreateFrozenBrush(0x3E, 0x3E, 0x3E);
 
@@ -63,6 +61,7 @@ public partial class SidebarWindow : Window
 
     // Multi-WebView2 state
     private CoreWebView2Environment? _webViewEnvironment;
+    private string _browserMajorVersion = "120";
     private readonly Dictionary<string, WebView2> _webViews = new();
     private readonly HashSet<string> _pendingCreations = new();
     private readonly LinkedList<string> _lruOrder = new();
@@ -269,6 +268,7 @@ public partial class SidebarWindow : Window
                 browserExecutableFolder: null,
                 userDataFolder: ConfigService.WebView2DataFolder,
                 options: envOptions);
+            _browserMajorVersion = ResolveBrowserMajorVersion(_webViewEnvironment.BrowserVersionString);
 
             // Install uBlock Origin Lite (needs a temporary WebView for Profile access)
             await InstallExtensionsAsync();
@@ -1037,8 +1037,9 @@ public partial class SidebarWindow : Window
         WebViewContainer.Children.Add(webView);
         await webView.EnsureCoreWebView2Async(_webViewEnvironment);
 
-        // Apply per-tab user agent
-        webView.CoreWebView2.Settings.UserAgent = item.UseDesktopUserAgent ? DesktopUserAgent : MobileUserAgent;
+        // Desktop: keep WebView2 default UA (real Edge/Chromium version).
+        // Mobile: spoof Android with the same major Chrome version as the runtime.
+        ApplyUserAgent(webView.CoreWebView2, item.UseDesktopUserAgent);
 
         // Keep new-window links in the same WebView
         webView.CoreWebView2.NewWindowRequested += (s, args) =>
@@ -1804,10 +1805,29 @@ public partial class SidebarWindow : Window
     {
         if (_webViews.TryGetValue(item.Id, out var webView) && webView.CoreWebView2 != null)
         {
-            webView.CoreWebView2.Settings.UserAgent = item.UseDesktopUserAgent ? DesktopUserAgent : MobileUserAgent;
+            ApplyUserAgent(webView.CoreWebView2, item.UseDesktopUserAgent);
             webView.CoreWebView2.Reload();
         }
         _viewModel.SaveConfig();
+    }
+
+    /// <summary>
+    /// Desktop leaves the empty/default WebView2 UA. Mobile injects the runtime Chrome major version.
+    /// </summary>
+    private void ApplyUserAgent(CoreWebView2 coreWebView, bool useDesktop)
+    {
+        coreWebView.Settings.UserAgent = useDesktop
+            ? string.Empty
+            : $"Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{_browserMajorVersion}.0.0.0 Mobile Safari/537.36";
+    }
+
+    private static string ResolveBrowserMajorVersion(string? browserVersionString)
+    {
+        if (string.IsNullOrWhiteSpace(browserVersionString))
+            return "120";
+
+        var major = browserVersionString.Split('.')[0];
+        return int.TryParse(major, out _) ? major : "120";
     }
 
     private void MenuCloseTab_Click(object sender, RoutedEventArgs e)
