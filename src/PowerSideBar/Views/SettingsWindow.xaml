@@ -399,6 +399,14 @@
                                          Style="{StaticResource BarWidthRadio}"/>
                         </StackPanel>
 
+                        <TextBlock Text="{loc:Loc Key=settings.bar_monitor}" Style="{StaticResource FieldLabel}" Margin="0,8,0,10"/>
+                        <ComboBox x:Name="CmbMonitor"
+                                  Width="280" HorizontalAlignment="Left"
+                                  Margin="0,0,0,18"
+                                  Style="{StaticResource DarkComboBox}"
+                                  DisplayMemberPath="Label"
+                                  SelectedValuePath="DeviceName"/>
+
                         <TextBlock Text="{loc:Loc Key=settings.bar_width}" Style="{StaticResource FieldLabel}" Margin="0,0,0,10"/>
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="RbBarNarrow" GroupName="BarWidth" Content="{loc:Loc Key=settings.width.narrow}"

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.5 - 2026-09-21
+
+### Added
+
+- Weather: choose Celsius (°C) or Fahrenheit (°F) in settings (Open-Meteo).
+
+### Fixed
+
+- Tabs: User-Agent now matches the WebView2 Chromium major version (desktop keeps the default UA; mobile spoofs Android with the same Chrome version).
+
 ## 1.0.4 - 2026-09-15
 
 ### Fixed

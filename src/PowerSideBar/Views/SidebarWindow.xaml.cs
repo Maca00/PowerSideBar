@@ -129,6 +129,7 @@ public partial class SidebarWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         Closing += OnClosing;
+        DpiChanged += OnWindowDpiChanged;
     }
 
     private void OnAdBlockChanged(bool enabled) => _adBlockService.IsEnabled = enabled;
@@ -136,8 +137,9 @@ public partial class SidebarWindow : Window
     private void OnSettingsApplied()
     {
         ApplySidebarSideLayout();
+        var monitorChanged = ApplySidebarMonitor();
         _appBarManager.SetDockLeft(IsDockedLeft());
-        RefreshSidebarPlacement();
+        RelocateSidebar(forceReregister: monitorChanged);
 
         var config = _viewModel.GetConfig();
 
@@ -170,6 +172,15 @@ public partial class SidebarWindow : Window
 
     private bool IsDockedLeft() =>
         string.Equals(_viewModel.GetConfig().SidebarSide, "left", StringComparison.OrdinalIgnoreCase);
+
+    /// <returns>True when the AppBar target monitor changed.</returns>
+    private bool ApplySidebarMonitor()
+    {
+        var deviceName = _viewModel.GetConfig().SidebarMonitorDeviceName;
+        // If the chosen monitor was unplugged, keep the config but dock on primary.
+        return _appBarManager.SetMonitorDeviceName(
+            MonitorHelper.Exists(deviceName) ? deviceName : string.Empty);
+    }
 
     private void ApplySidebarSideLayout()
     {
@@ -249,14 +260,16 @@ public partial class SidebarWindow : Window
         
         _viewModel.Initialize();
         ApplySidebarSideLayout();
+        ApplySidebarMonitor();
         // Hide disabled Spotify UI immediately (before slow WebView2 init)
         UpdateSpotifyFeatureVisibility();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
         // Register as AppBar
         var dpiScale = GetDpiScale();
-        var widthPx = (int)(_viewModel.CurrentWidth * dpiScale);
-        _appBarManager.Register(this, widthPx, IsDockedLeft());
+        var widthWpf = _viewModel.CurrentWidth;
+        var widthPx = (int)(widthWpf * dpiScale);
+        _appBarManager.Register(this, widthPx, widthWpf, dpiScale, IsDockedLeft());
 
         try
         {
@@ -1147,31 +1160,11 @@ public partial class SidebarWindow : Window
 
     private void OnWidthChanged(int newWidthWpf)
     {
-        bool isOverlay = _viewModel.IsExpanded
-            && _viewModel.SelectedShortcut?.OverlayMode == true;
-
-        var dpiScale = GetDpiScale();
-
         // Collapsing: hide content BEFORE shrinking window
         if (!_viewModel.IsExpanded)
             ContentPanel.Visibility = Visibility.Collapsed;
 
-        if (isOverlay)
-        {
-            // Reserve only the icon strip; the panel floats over the desktop
-            var collapsedPx = (int)(_viewModel.CollapsedWidth * dpiScale);
-            _appBarManager.SetPosition(collapsedPx);
-            PositionOverlay();
-        }
-        else
-        {
-            var widthPx = (int)(newWidthWpf * dpiScale);
-            _appBarManager.SetPosition(widthPx);
-            // Overlay may have moved the HWND away from the AppBar rect; snap it back
-            // when the reserved size did not change (SetPosition no-op).
-            if (!_viewModel.IsExpanded)
-                _appBarManager.SyncWindowToAppBar();
-        }
+        SnapPlacementLikeClick(newWidthWpf);
 
         // Expanding: show content AFTER window has resized
         if (_viewModel.IsExpanded)
@@ -1278,8 +1271,9 @@ public partial class SidebarWindow : Window
         {
             Show();
             var dpiScale = GetDpiScale();
-            var widthPx = (int)(_viewModel.CurrentWidth * dpiScale);
-            _appBarManager.Register(this, widthPx, IsDockedLeft());
+            var widthWpf = _viewModel.CurrentWidth;
+            var widthPx = (int)(widthWpf * dpiScale);
+            _appBarManager.Register(this, widthPx, widthWpf, dpiScale, IsDockedLeft());
             if (_viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true)
                 ApplyOverlayMode(true);
             else
@@ -1653,18 +1647,24 @@ public partial class SidebarWindow : Window
         if (overlay && _viewModel.IsExpanded)
         {
             // AppBar reserves only icon strip width, panel floats on top
-            var collapsedPx = (int)(_viewModel.CollapsedWidth * dpiScale);
-            _appBarManager.SetPosition(collapsedPx);
+            _appBarManager.SetOverlayFloating(true);
+            var collapsedWpf = _viewModel.CollapsedWidth;
+            var collapsedPx = (int)(collapsedWpf * dpiScale);
+            _appBarManager.SetPosition(collapsedPx, collapsedWpf, dpiScale);
+            Width = _viewModel.CurrentWidth;
             PositionOverlay();
         }
         else
         {
             // AppBar reserves the full sidebar width (push mode)
-            var widthPx = (int)(_viewModel.CurrentWidth * dpiScale);
+            _appBarManager.SetOverlayFloating(false);
+            var widthWpf = _viewModel.CurrentWidth;
+            var widthPx = (int)(widthWpf * dpiScale);
             if (!_appBarManager.IsRegistered)
-                _appBarManager.Register(this, widthPx, IsDockedLeft());
+                _appBarManager.Register(this, widthPx, widthWpf, dpiScale, IsDockedLeft());
             else
-                _appBarManager.SetPosition(widthPx);
+                _appBarManager.SetPosition(widthPx, widthWpf, dpiScale);
+            Width = widthWpf;
             _appBarManager.SyncWindowToAppBar();
         }
 
@@ -1682,102 +1682,198 @@ public partial class SidebarWindow : Window
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
-        Dispatcher.BeginInvoke((Action)RefreshSidebarPlacement, DispatcherPriority.Background);
+        Dispatcher.BeginInvoke((Action)(() =>
+        {
+            var monitorChanged = ApplySidebarMonitor();
+            RelocateSidebar(forceReregister: monitorChanged);
+        }), DispatcherPriority.Background);
+    }
+
+    private int _placementGeneration;
+
+    private void OnWindowDpiChanged(object sender, DpiChangedEventArgs e)
+    {
+        // Same path as a click — uses target-monitor DPI + HWND verify/retry.
+        var gen = _placementGeneration;
+        Dispatcher.BeginInvoke((Action)(() => SnapPlacementLikeClick(placementGeneration: gen)),
+            DispatcherPriority.Loaded);
     }
 
     private IntPtr WindowWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == NativeMethods.WM_DISPLAYCHANGE)
         {
-            RefreshSidebarPlacement();
+            var monitorChanged = ApplySidebarMonitor();
+            RelocateSidebar(forceReregister: monitorChanged);
             return IntPtr.Zero;
         }
 
-        if (msg == NativeMethods.WM_DPICHANGED)
+        if (msg == NativeMethods.WM_DPICHANGED && _appBarManager.IsRegistered && lParam != IntPtr.Zero)
         {
-            var suggestedRect = System.Runtime.InteropServices.Marshal.PtrToStructure<NativeMethods.RECT>(lParam);
-            NativeMethods.SetWindowPos(hwnd, IntPtr.Zero,
-                suggestedRect.Left, suggestedRect.Top,
-                suggestedRect.Right - suggestedRect.Left, suggestedRect.Bottom - suggestedRect.Top,
-                NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
-            RefreshSidebarPlacement();
-            handled = true;
-            return IntPtr.Zero;
+            // Feed WPF our AppBar rect instead of the centered suggested rect.
+            // Always size with monitor DPI — window DPI can still be stale here.
+            var deviceName = _viewModel.GetConfig().SidebarMonitorDeviceName;
+            var resolved = MonitorHelper.Exists(deviceName) ? deviceName : string.Empty;
+            var dpiScale = MonitorHelper.GetDpiScale(resolved);
+            if (dpiScale < 0.25)
+            {
+                var dpiX = (int)((long)wParam & 0xFFFF);
+                dpiScale = dpiX > 0 ? dpiX / 96.0 : 1.0;
+            }
+
+            var widthWpf = GetPlacementWidthWpf();
+            var widthPx = Math.Max(1, (int)(widthWpf * dpiScale));
+            var rect = _appBarManager.GetProposedRect(widthPx);
+            System.Runtime.InteropServices.Marshal.StructureToPtr(rect, lParam, fDeleteOld: false);
         }
 
         return IntPtr.Zero;
     }
 
-    private void RefreshSidebarPlacement()
+    /// <summary>
+    /// Move shell reservation immediately, then snap/verify until HWND matches
+    /// (covers the occasional stale-DPI frame after a monitor change).
+    /// </summary>
+    private void RelocateSidebar(bool forceReregister)
     {
+        var gen = ++_placementGeneration;
+        _appBarManager.InvalidatePlacement();
+        RefreshSidebarPlacement(forceReregister: forceReregister, useWindowDpi: false);
+        SchedulePlacementSnaps(gen);
+    }
+
+    private void SchedulePlacementSnaps(int generation)
+    {
+        // Immediate follow-ups at several dispatcher priorities / delays so a single
+        // stale DPI frame cannot leave the bar locked to the wrong AppBar rect.
+        Dispatcher.BeginInvoke((Action)(() => SnapPlacementLikeClick(placementGeneration: generation)),
+            DispatcherPriority.Loaded);
+        Dispatcher.BeginInvoke((Action)(() => SnapPlacementLikeClick(placementGeneration: generation)),
+            DispatcherPriority.Input);
+        Dispatcher.BeginInvoke((Action)(() => SnapPlacementLikeClick(placementGeneration: generation)),
+            DispatcherPriority.ApplicationIdle);
+
+        _ = ResnapUntilCorrectAsync(generation);
+    }
+
+    private async Task ResnapUntilCorrectAsync(int generation)
+    {
+        // Delayed retries after WPF/DPI have had time to settle (~1/10 failure case).
+        foreach (var delayMs in new[] { 50, 150, 350 })
+        {
+            await Task.Delay(delayMs).ConfigureAwait(true);
+            if (generation != _placementGeneration || !_appBarManager.IsRegistered)
+                return;
+
+            SnapPlacementLikeClick(placementGeneration: generation);
+            if (IsPlacementHwndCorrect())
+                return;
+        }
+    }
+
+    private int GetPlacementWidthWpf()
+    {
+        if (_viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true)
+            return _viewModel.CollapsedWidth;
+        return _viewModel.CurrentWidth;
+    }
+
+    private double GetTargetMonitorDpiScale()
+    {
+        var deviceName = _viewModel.GetConfig().SidebarMonitorDeviceName;
+        var resolved = MonitorHelper.Exists(deviceName) ? deviceName : string.Empty;
+        var monitorDpi = MonitorHelper.GetDpiScale(resolved);
+        if (monitorDpi >= 0.25)
+            return monitorDpi;
+
+        var windowDpi = GetDpiScale();
+        return windowDpi >= 0.25 ? windowDpi : 1.0;
+    }
+
+    private bool IsPlacementHwndCorrect()
+    {
+        if (!_appBarManager.IsRegistered)
+            return true;
+
+        // Overlay intentionally leaves the reserved strip — skip HWND match.
+        if (_viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true)
+            return true;
+
+        var dpiScale = GetTargetMonitorDpiScale();
+        var widthPx = Math.Max(1, (int)(GetPlacementWidthWpf() * dpiScale));
+        return _appBarManager.HwndMatchesRect(_appBarManager.GetProposedRect(widthPx));
+    }
+
+    /// <summary>
+    /// Size with target-monitor DPI (stable across the DPI-change race) and pin
+    /// logical WPF Width. Optional generation ignores stale scheduled snaps.
+    /// </summary>
+    private void SnapPlacementLikeClick(int? widthWpfOverride = null, int? placementGeneration = null)
+    {
+        if (placementGeneration is int gen && gen != _placementGeneration)
+            return;
+
         if (!_appBarManager.IsRegistered)
             return;
 
-        var dpiScale = GetDpiScale();
-        var appBarWidthPx = _viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true
-            ? (int)(_viewModel.CollapsedWidth * dpiScale)
-            : (int)(_viewModel.CurrentWidth * dpiScale);
+        var isOverlay = _viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true;
+        var dpiScale = GetTargetMonitorDpiScale();
 
-        _appBarManager.SetPosition(appBarWidthPx);
+        var widthWpf = widthWpfOverride
+            ?? (isOverlay ? _viewModel.CollapsedWidth : _viewModel.CurrentWidth);
+        var widthPx = Math.Max(1, (int)(widthWpf * dpiScale));
 
-        if (_viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true)
+        _appBarManager.InvalidatePlacement();
+        _appBarManager.SetPosition(widthPx, widthWpf, dpiScale);
+
+        if (isOverlay)
+        {
+            // Keep clamp off for the whole overlay session (Width layout must not
+            // get forced back to the reserved strip size).
+            _appBarManager.SetOverlayFloating(true);
+            Width = _viewModel.CurrentWidth;
             PositionOverlay();
+        }
+        else
+        {
+            _appBarManager.SetOverlayFloating(false);
+            Width = widthWpf;
+            _appBarManager.SyncWindowToAppBar();
+        }
     }
 
-    private static NativeMethods.RECT GetPrimaryMonitorBoundsPx()
+    private void RefreshSidebarPlacement(bool forceReregister = false, bool useWindowDpi = true)
     {
-        var monitor = NativeMethods.MonitorFromPoint(new NativeMethods.POINT { X = 0, Y = 0 }, NativeMethods.MONITOR_DEFAULTTOPRIMARY);
-        if (monitor != IntPtr.Zero)
+        // Hidden (tray): keep monitor preference but do not reserve desktop space.
+        if (!_appBarManager.IsRegistered)
         {
-            var monitorInfo = new NativeMethods.MONITORINFO
-            {
-                cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MONITORINFO>(),
-            };
-
-            if (NativeMethods.GetMonitorInfo(monitor, ref monitorInfo))
-                return monitorInfo.rcMonitor;
+            if (!forceReregister || !IsVisible)
+                return;
         }
 
-        return new NativeMethods.RECT
-        {
-            Left = 0,
-            Top = 0,
-            Right = (int)SystemParameters.PrimaryScreenWidth,
-            Bottom = (int)SystemParameters.PrimaryScreenHeight,
-        };
-    }
+        var dpiScale = useWindowDpi ? GetDpiScale() : GetTargetMonitorDpiScale();
+        if (dpiScale < 0.25)
+            dpiScale = 1.0;
 
-    private static NativeMethods.RECT GetPrimaryWorkAreaPx()
-    {
-        var monitor = NativeMethods.MonitorFromPoint(new NativeMethods.POINT { X = 0, Y = 0 }, NativeMethods.MONITOR_DEFAULTTOPRIMARY);
-        if (monitor == IntPtr.Zero)
+        var widthWpf = GetPlacementWidthWpf();
+        var appBarWidthPx = Math.Max(1, (int)(widthWpf * dpiScale));
+
+        if (forceReregister)
+            _appBarManager.Reregister(this, appBarWidthPx, widthWpf, dpiScale, IsDockedLeft());
+        else
+            _appBarManager.SetPosition(appBarWidthPx, widthWpf, dpiScale);
+
+        var isOverlay = _viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true;
+        if (isOverlay)
         {
-            return new NativeMethods.RECT
-            {
-                Left = 0,
-                Top = 0,
-                Right = (int)SystemParameters.PrimaryScreenWidth,
-                Bottom = (int)SystemParameters.PrimaryScreenHeight,
-            };
+            _appBarManager.SetOverlayFloating(true);
+            PositionOverlay();
         }
-
-        var monitorInfo = new NativeMethods.MONITORINFO
+        else
         {
-            cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MONITORINFO>(),
-        };
-
-        if (!NativeMethods.GetMonitorInfo(monitor, ref monitorInfo))
-        {
-            return new NativeMethods.RECT
-            {
-                Left = 0,
-                Top = 0,
-                Right = (int)SystemParameters.PrimaryScreenWidth,
-                Bottom = (int)SystemParameters.PrimaryScreenHeight,
-            };
+            _appBarManager.SetOverlayFloating(false);
+            _appBarManager.SyncWindowToAppBar();
         }
-
-        return monitorInfo.rcWork;
     }
 
     private void PositionOverlay()
@@ -1785,10 +1881,14 @@ public partial class SidebarWindow : Window
         // Float over the desktop, flush to the physical dock edge of the monitor.
         // Must NOT use rcWork edges — they already exclude our AppBar strip,
         // which left a permanent empty gap the size of the reserved bar.
+        // Clamp is already off via SetOverlayFloating(true) for the overlay session.
         var dpiScale = GetDpiScale();
+        if (dpiScale < 0.25)
+            dpiScale = 1.0;
         var widthPx = (int)(_viewModel.CurrentWidth * dpiScale);
-        var monitor = GetPrimaryMonitorBoundsPx();
-        var workArea = GetPrimaryWorkAreaPx();
+        var target = MonitorHelper.Resolve(_viewModel.GetConfig().SidebarMonitorDeviceName);
+        var monitor = target.Bounds;
+        var workArea = target.WorkArea;
         var left = IsDockedLeft() ? monitor.Left : monitor.Right - widthPx;
         var top = workArea.Top;
         var height = Math.Max(0, workArea.Bottom - workArea.Top);
