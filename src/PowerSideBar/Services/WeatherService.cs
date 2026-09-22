@@ -18,16 +18,26 @@ public sealed class WeatherService
 
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(30);
 
+    private readonly object _cacheLock = new();
     private List<DailyForecast>? _cachedForecasts;
     private DateTime _cacheTime = DateTime.MinValue;
     private double _cachedLatitude;
     private double _cachedLongitude;
     private string _cachedTimezone = string.Empty;
+    private string _cachedTemperatureUnit = "celsius";
+
+    public static string NormalizeTemperatureUnit(string? unit) =>
+        string.Equals(unit, "fahrenheit", StringComparison.OrdinalIgnoreCase)
+            ? "fahrenheit"
+            : "celsius";
 
     public void ClearCache()
     {
-        _cachedForecasts = null;
-        _cacheTime = DateTime.MinValue;
+        lock (_cacheLock)
+        {
+            _cachedForecasts = null;
+            _cacheTime = DateTime.MinValue;
+        }
     }
 
     public async Task<List<GeoLocation>> SearchLocationsAsync(
@@ -79,32 +89,45 @@ public sealed class WeatherService
 
     public async Task<List<DailyForecast>> GetForecastAsync(
         double latitude, double longitude, string timezone,
+        string temperatureUnit = "celsius",
         CancellationToken cancellationToken = default)
     {
-        // Return cache if fresh and for the same location
-        if (_cachedForecasts != null
-            && DateTime.UtcNow - _cacheTime < CacheDuration
-            && _cachedLatitude == latitude
-            && _cachedLongitude == longitude
-            && string.Equals(_cachedTimezone, timezone, StringComparison.Ordinal))
-            return _cachedForecasts;
+        temperatureUnit = NormalizeTemperatureUnit(temperatureUnit);
+
+        lock (_cacheLock)
+        {
+            // Return cache if fresh and for the same location + unit
+            if (_cachedForecasts != null
+                && DateTime.UtcNow - _cacheTime < CacheDuration
+                && _cachedLatitude == latitude
+                && _cachedLongitude == longitude
+                && string.Equals(_cachedTimezone, timezone, StringComparison.Ordinal)
+                && string.Equals(_cachedTemperatureUnit, temperatureUnit, StringComparison.Ordinal))
+                return _cachedForecasts;
+        }
 
         var url = string.Format(
             CultureInfo.InvariantCulture,
             "https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}" +
             "&daily=temperature_2m_max,temperature_2m_min,weathercode,precipitation_sum,windspeed_10m_max,windgusts_10m_max,winddirection_10m_dominant" +
-            "&models=gfs_seamless&timezone={2}&forecast_days=7",
-            latitude, longitude, Uri.EscapeDataString(timezone));
+            "&models=gfs_seamless&timezone={2}&forecast_days=7&temperature_unit={3}",
+            latitude, longitude, Uri.EscapeDataString(timezone), temperatureUnit);
 
         var json = await HttpClient.GetStringAsync(url, cancellationToken);
         var response = JsonSerializer.Deserialize<WeatherResponse>(json);
 
         if (response?.Daily?.Time == null)
-            return _cachedForecasts ?? new List<DailyForecast>();
+        {
+            lock (_cacheLock)
+                return _cachedForecasts ?? new List<DailyForecast>();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var forecasts = new List<DailyForecast>();
         var daily = response.Daily;
         var culture = Loc.Culture;
+        var isFahrenheit = temperatureUnit == "fahrenheit";
 
         for (int i = 0; i < daily.Time.Length; i++)
         {
@@ -126,15 +149,24 @@ public sealed class WeatherService
                 WindGustsMax: daily.WindGustsMax?[i] ?? 0,
                 WindDirectionDegrees: daily.WindDirectionDominant?[i] ?? 0,
                 ConditionLabel: label,
-                ConditionIcon: icon
+                ConditionIcon: icon,
+                IsFahrenheit: isFahrenheit
             ));
         }
 
-        _cachedForecasts = forecasts;
-        _cacheTime = DateTime.UtcNow;
-        _cachedLatitude = latitude;
-        _cachedLongitude = longitude;
-        _cachedTimezone = timezone;
+        lock (_cacheLock)
+        {
+            // Skip write if cancelled or Cleared while we were building the list.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            _cachedForecasts = forecasts;
+            _cacheTime = DateTime.UtcNow;
+            _cachedLatitude = latitude;
+            _cachedLongitude = longitude;
+            _cachedTimezone = timezone;
+            _cachedTemperatureUnit = temperatureUnit;
+        }
+
         return forecasts;
     }
 

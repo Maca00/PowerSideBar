@@ -14,6 +14,12 @@ public class AppConfig
     /// <summary>"left" or "right" — which screen edge the sidebar docks to.</summary>
     public string SidebarSide { get; set; } = "right";
 
+    /// <summary>
+    /// Win32 device name (e.g. \\.\DISPLAY1) for the monitor hosting the sidebar.
+    /// Empty = primary monitor.
+    /// </summary>
+    public string SidebarMonitorDeviceName { get; set; } = string.Empty;
+
     /// <summary>"en", "fr", "es" or "ja" — UI language (default English).</summary>
     public string Language { get; set; } = "en";
 
@@ -46,6 +52,8 @@ public class AppConfig
     public double WeatherLongitude { get; set; } = 2.35;
     public string WeatherTimezone { get; set; } = "Europe/Paris";
     public string WeatherCityName { get; set; } = "Paris";
+    /// <summary>"celsius" or "fahrenheit" — Open-Meteo temperature_unit.</summary>
+    public string WeatherTemperatureUnit { get; set; } = "celsius";
 
     // Shutter (Dooya SHC) settings — filled via Paramètres / config.json only
     public string ShutterHost { get; set; } = string.Empty;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
@@ -6,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using PowerSideBar.Interop;
 using PowerSideBar.Models;
 using PowerSideBar.Services;
 using PowerSideBar.ViewModels;
@@ -57,6 +59,7 @@ public partial class SettingsWindow : Window
 
         SelectBarWidth(SnapBarWidth(_config.IconStripWidth));
         SelectSidebarSide(_config.SidebarSide);
+        LoadMonitors(_config.SidebarMonitorDeviceName);
 
         ChkEnableWeather.IsChecked = _config.EnableWeather;
         ChkEnableHue.IsChecked = _config.EnableHue;
@@ -72,6 +75,7 @@ public partial class SettingsWindow : Window
         _weatherLongitude = _config.WeatherLongitude;
         _weatherTimezone = _config.WeatherTimezone;
         UpdateWeatherCityLabel();
+        SelectTemperatureUnit(_config.WeatherTemperatureUnit);
 
         TxtHueIp.Text = _config.HueBridgeIp;
         TxtHueKey.Text = _config.HueApiKey;
@@ -202,6 +206,74 @@ public partial class SettingsWindow : Window
     private string GetSelectedSidebarSide() =>
         RbSideLeft.IsChecked == true ? "left" : "right";
 
+    private sealed class MonitorChoice
+    {
+        public required string DeviceName { get; init; }
+        public required string Label { get; init; }
+    }
+
+    private void LoadMonitors(string? selectedDeviceName)
+    {
+        var monitors = MonitorHelper.GetMonitors();
+        var items = new List<MonitorChoice>();
+
+        // Empty DeviceName = always follow the primary monitor.
+        items.Add(new MonitorChoice
+        {
+            DeviceName = string.Empty,
+            Label = Loc.T("settings.monitor.primary"),
+        });
+
+        for (var i = 0; i < monitors.Count; i++)
+        {
+            var m = monitors[i];
+            var label = Loc.Tf("settings.monitor.item", i + 1);
+            if (m.IsPrimary)
+                label = Loc.Tf("settings.monitor.item_primary", i + 1);
+
+            items.Add(new MonitorChoice
+            {
+                DeviceName = m.DeviceName,
+                Label = label,
+            });
+        }
+
+        var selected = selectedDeviceName?.Trim() ?? string.Empty;
+        MonitorChoice? match = null;
+        if (!string.IsNullOrEmpty(selected))
+        {
+            foreach (var item in items)
+            {
+                if (string.Equals(item.DeviceName, selected, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = item;
+                    break;
+                }
+            }
+
+            // Keep a disconnected preference selectable so Save does not wipe it.
+            if (match == null)
+            {
+                match = new MonitorChoice
+                {
+                    DeviceName = selected,
+                    Label = Loc.T("settings.monitor.disconnected"),
+                };
+                items.Add(match);
+            }
+        }
+
+        CmbMonitor.ItemsSource = items;
+        CmbMonitor.SelectedItem = match ?? items[0];
+    }
+
+    private string GetSelectedMonitorDeviceName()
+    {
+        if (CmbMonitor.SelectedItem is MonitorChoice choice)
+            return choice.DeviceName ?? string.Empty;
+        return string.Empty;
+    }
+
     private void SelectBarWidth(int width)
     {
         RbBarNarrow.IsChecked = width == 40;
@@ -217,6 +289,17 @@ public partial class SettingsWindow : Window
         if (RbBarWide.IsChecked == true) return 60;
         return 50;
     }
+
+    private void SelectTemperatureUnit(string unit)
+    {
+        var fahrenheit = string.Equals(
+            WeatherService.NormalizeTemperatureUnit(unit), "fahrenheit", StringComparison.Ordinal);
+        RbTempFahrenheit.IsChecked = fahrenheit;
+        RbTempCelsius.IsChecked = !fahrenheit;
+    }
+
+    private string GetSelectedTemperatureUnit() =>
+        RbTempFahrenheit.IsChecked == true ? "fahrenheit" : "celsius";
 
     private void UpdateWeatherCityLabel()
     {
@@ -372,6 +455,7 @@ public partial class SettingsWindow : Window
 
         _config.IconStripWidth = GetSelectedBarWidth();
         _config.SidebarSide = GetSelectedSidebarSide();
+        _config.SidebarMonitorDeviceName = GetSelectedMonitorDeviceName();
         _config.Language = selectedLanguage;
 
         _config.EnableWeather = enableWeather;
@@ -386,6 +470,7 @@ public partial class SettingsWindow : Window
             _config.WeatherLatitude = _weatherLatitude;
             _config.WeatherLongitude = _weatherLongitude;
             _config.WeatherTimezone = _weatherTimezone.Trim();
+            _config.WeatherTemperatureUnit = GetSelectedTemperatureUnit();
         }
 
         if (enableHue)

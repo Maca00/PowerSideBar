@@ -19,13 +19,20 @@ public record DailyForecast(
     double WindGustsMax,
     double WindDirectionDegrees,
     string ConditionLabel,
-    string ConditionIcon
+    string ConditionIcon,
+    bool IsFahrenheit = false
 )
 {
     public bool HasPrecipitation => PrecipitationMm >= 0.1;
 
     public string PrecipitationText =>
         string.Format(Loc.Culture, "{0:0.#} mm", PrecipitationMm);
+
+    public string TempMaxText =>
+        string.Format(CultureInfo.InvariantCulture, "{0:0}{1}", TempMax, IsFahrenheit ? "°F" : "°C");
+
+    public string TempMinText =>
+        string.Format(CultureInfo.InvariantCulture, "{0:0}{1}", TempMin, IsFahrenheit ? "°F" : "°C");
 
     /// <summary>
     /// WPF rotation for a right-pointing arrow so it shows where the wind blows
