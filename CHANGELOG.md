@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.6 - 2026-12-08
+
+### Fixed
+
+- Resize grip: no more flicker while dragging. In push mode, maximized windows now adjust once on release, instead of being re-laid out on every mouse move.
+
 ## 1.0.5 - 2026-09-22
 
 ### Added
