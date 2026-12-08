@@ -134,12 +134,14 @@
                 <Border x:Name="ResizeGripLeft" DockPanel.Dock="Left" Width="4" Background="Transparent" Cursor="SizeWE"
                         MouseLeftButtonDown="ResizeGrip_MouseLeftButtonDown"
                         MouseMove="ResizeGrip_MouseMove"
-                        MouseLeftButtonUp="ResizeGrip_MouseLeftButtonUp"/>
+                        MouseLeftButtonUp="ResizeGrip_MouseLeftButtonUp"
+                        LostMouseCapture="ResizeGrip_LostMouseCapture"/>
                 <Border x:Name="ResizeGripRight" DockPanel.Dock="Right" Width="4" Background="Transparent" Cursor="SizeWE"
                         Visibility="Collapsed"
                         MouseLeftButtonDown="ResizeGrip_MouseLeftButtonDown"
                         MouseMove="ResizeGrip_MouseMove"
-                        MouseLeftButtonUp="ResizeGrip_MouseLeftButtonUp"/>
+                        MouseLeftButtonUp="ResizeGrip_MouseLeftButtonUp"
+                        LostMouseCapture="ResizeGrip_LostMouseCapture"/>
 
                 <!-- Navigation bar at bottom (hidden for built-in panels) -->
                 <Border x:Name="NavBar" DockPanel.Dock="Bottom" Background="#1E1E1E" Padding="4,2">

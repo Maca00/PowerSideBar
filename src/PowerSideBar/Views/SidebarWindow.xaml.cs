@@ -1160,6 +1160,17 @@ public partial class SidebarWindow : Window
 
     private void OnWidthChanged(int newWidthWpf)
     {
+        // Grip drag: only move/resize the HWND. The AppBar reservation (and the
+        // desktop re-layout it causes) is committed once in EndResize().
+        if (_isResizing)
+        {
+            if (_appBarManager.IsRegistered)
+                PositionAgainstDockEdgePx(
+                    DipToPx(_viewModel.CurrentWidth, GetPlacementDpiScale()),
+                    NativeMethods.SWP_NOCOPYBITS);
+            return;
+        }
+
         // Collapsing: hide content BEFORE shrinking window
         if (!_viewModel.IsExpanded)
             ContentPanel.Visibility = Visibility.Collapsed;
@@ -1843,7 +1854,8 @@ public partial class SidebarWindow : Window
         if (placementGeneration is int gen && gen != _placementGeneration)
             return;
 
-        if (!_appBarManager.IsRegistered)
+        // A grip drag is in progress: EndResize() snaps once on release.
+        if (!_appBarManager.IsRegistered || _isResizing)
             return;
 
         var isOverlay = _viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true;
@@ -1935,7 +1947,7 @@ public partial class SidebarWindow : Window
         PositionAgainstDockEdgePx(DipToPx(widthWpf, dpiScale));
     }
 
-    private void PositionAgainstDockEdgePx(int widthPx)
+    private void PositionAgainstDockEdgePx(int widthPx, uint extraFlags = 0)
     {
         widthPx = Math.Max(1, widthPx);
         var target = MonitorHelper.Resolve(_viewModel.GetConfig().SidebarMonitorDeviceName);
@@ -1949,7 +1961,7 @@ public partial class SidebarWindow : Window
         NativeMethods.SetWindowPos(hwnd, IntPtr.Zero,
             left, top,
             widthPx, height,
-            NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+            NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | extraFlags);
     }
 
     private ShortcutItem? FindShortcutByWebView(WebView2 webView)
@@ -2306,8 +2318,9 @@ public partial class SidebarWindow : Window
     private void ResizeGrip_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _isResizing = true;
-        _resizeStartX = PointToScreen(e.GetPosition(this)).X;
+        _resizeStartX = GetCursorScreenX();
         _resizeStartWidth = _viewModel.CurrentWidth;
+        _appBarManager.SetLiveResize(true);
         ((UIElement)sender).CaptureMouse();
         e.Handled = true;
     }
@@ -2316,23 +2329,49 @@ public partial class SidebarWindow : Window
     {
         if (!_isResizing) return;
 
-        var currentX = PointToScreen(e.GetPosition(this)).X;
+        var currentX = GetCursorScreenX();
         var dpiScale = GetPlacementDpiScale();
         // Right dock: drag left = wider. Left dock: drag right = wider.
         var deltaWpf = IsDockedLeft()
             ? (int)Math.Round((currentX - _resizeStartX) / dpiScale)
             : (int)Math.Round((_resizeStartX - currentX) / dpiScale);
         var newWidth = Math.Clamp(_resizeStartWidth + deltaWpf, 200, 1200);
+        if (newWidth == _viewModel.CurrentWidth) return;
 
-        // In overlay mode, also reposition the window (SetCurrentTabWidth fires WidthChanged)
+        // Fires WidthChanged → OnWidthChanged live path (HWND only, no AppBar re-reserve).
         _viewModel.SetCurrentTabWidth(newWidth);
     }
 
     private void ResizeGrip_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (!_isResizing) return;
-        _isResizing = false;
         ((UIElement)sender).ReleaseMouseCapture();
+        EndResize();
+    }
+
+    // Capture lost without a button-up (Alt+Tab, Win key…): end the drag cleanly,
+    // otherwise hovering the grip would keep resizing with no button pressed.
+    private void ResizeGrip_LostMouseCapture(object sender, MouseEventArgs e) => EndResize();
+
+    private void EndResize()
+    {
+        if (!_isResizing) return;
+        _isResizing = false;
+        _appBarManager.SetLiveResize(false);
+
+        // Commit once: AppBar reservation (push) or float position (overlay).
+        OnWidthChanged(_viewModel.CurrentWidth);
         _viewModel.SaveConfig();
     }
+
+    /// <summary>
+    /// Cursor X in physical screen pixels. Read from Win32 rather than
+    /// PointToScreen(e.GetPosition(this)): the window moves under the cursor while
+    /// dragging the grip, and WPF's window-relative position lags the HWND, which
+    /// fed back into the width and made it oscillate.
+    /// </summary>
+    private double GetCursorScreenX() =>
+        NativeMethods.GetCursorPos(out var pt)
+            ? pt.X
+            : PointToScreen(Mouse.GetPosition(this)).X;
 }

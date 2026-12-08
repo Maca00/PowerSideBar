@@ -18,6 +18,7 @@ internal sealed class AppBarManager
     private bool _isRegistered;
     private bool _isSettingPosition;
     private bool _clampWindowPos = true;
+    private bool _liveResize;
     private int _currentWidthPx;
     private double _logicalWidthWpf = 50;
     private double _dpiScale = 1.0;
@@ -114,6 +115,13 @@ internal sealed class AppBarManager
     /// When true, HWND may float outside the reserved AppBar strip (overlay panel).
     /// </summary>
     public void SetOverlayFloating(bool floating) => _clampWindowPos = !floating;
+
+    /// <summary>
+    /// While the user drags the resize grip: let the HWND float freely and ignore shell
+    /// repositions. The caller commits the reservation once, on release — re-reserving on
+    /// every mouse move made Explorer re-layout the whole desktop each time (flicker).
+    /// </summary>
+    public void SetLiveResize(bool active) => _liveResize = active;
 
     /// <summary>
     /// Visible HWND rect for the target monitor (work-area clipped vertically).
@@ -342,7 +350,7 @@ internal sealed class AppBarManager
             switch (notification)
             {
                 case ABN.POSCHANGED:
-                    if (!_isSettingPosition)
+                    if (!_isSettingPosition && !_liveResize)
                         ReapplyStoredPosition();
                     handled = true;
                     break;
@@ -352,7 +360,7 @@ internal sealed class AppBarManager
                     {
                         bool fullScreen = (long)lParam != 0;
                         _window.Topmost = !fullScreen;
-                        if (!fullScreen && !_isSettingPosition)
+                        if (!fullScreen && !_isSettingPosition && !_liveResize)
                             ReapplyStoredPosition();
                     }
                     handled = true;
@@ -369,7 +377,7 @@ internal sealed class AppBarManager
         }
         else if (msg == WM_WINDOWPOSCHANGING)
         {
-            if (_isRegistered && _hasLastAppBarRect && _clampWindowPos &&
+            if (_isRegistered && _hasLastAppBarRect && _clampWindowPos && !_liveResize &&
                 !_isSettingPosition && lParam != IntPtr.Zero)
             {
                 var wp = Marshal.PtrToStructure<WINDOWPOS>(lParam);
