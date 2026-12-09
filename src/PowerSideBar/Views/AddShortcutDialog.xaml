@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:PowerSideBar.Services"
         Title="{loc:Loc dialog.add_shortcut}"
-        Width="380" Height="250"
+        Width="440" Height="320"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         Background="#2B2B2B">
@@ -81,15 +81,17 @@
     <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="12"/>
+            <RowDefinition Height="10"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="12"/>
+            <RowDefinition Height="10"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="10"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="60"/>
+            <ColumnDefinition Width="82"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
@@ -105,18 +107,33 @@
                    VerticalAlignment="Center"/>
         <TextBox Grid.Row="2" Grid.Column="1" x:Name="TxtUrl"
                  Background="#3E3E3E" Foreground="White" BorderBrush="#555"
-                 Padding="6,4" FontSize="14"
-                 />
+                 Padding="6,4" FontSize="14" TextChanged="TxtUrl_TextChanged"/>
 
-        <!-- Favicon preview -->
-        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
+        <!-- Executable -->
+        <TextBlock Grid.Row="4" Grid.Column="0" Text="{loc:Loc dialog.executable}" Foreground="#CCCCCC"
+                   VerticalAlignment="Center"/>
+        <Grid Grid.Row="4" Grid.Column="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="TxtExecutable" Grid.Column="0" IsReadOnly="True"
+                     Background="#3E3E3E" Foreground="#CCCCCC" BorderBrush="#555"
+                     Padding="6,4" FontSize="12" VerticalContentAlignment="Center"/>
+            <Button Grid.Column="2" Content="{loc:Loc dialog.browse_executable}"
+                    Click="BtnBrowseExecutable_Click" Style="{StaticResource DialogGhostButton}"/>
+        </Grid>
+
+        <!-- Icon preview -->
+        <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal">
             <Image x:Name="FaviconPreview" Width="24" Height="24" Margin="0,0,8,0"/>
             <Button Content="{loc:Loc dialog.browse_icon}" Click="BtnBrowseIcon_Click"
                     Style="{StaticResource DialogGhostButton}"/>
         </StackPanel>
 
         <!-- Buttons -->
-        <StackPanel Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="2"
+        <StackPanel Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="2"
                     Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button Content="{loc:Loc common.cancel}" Click="BtnCancel_Click" IsCancel="True"
                     Style="{StaticResource DialogGhostButton}" Margin="0,0,8,0"/>

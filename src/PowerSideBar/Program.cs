@@ -1,7 +1,6 @@
-using System;
-using System.Runtime.InteropServices;
 using PowerSideBar.Interop;
 using PowerSideBar.Services;
+using System;
 using Velopack;
 
 namespace PowerSideBar;

@@ -10,6 +10,8 @@ public class AppConfig
     public int SidebarWidth { get; set; } = 550;
     public int IconStripWidth { get; set; } = 50;
     public bool AdBlockEnabled { get; set; } = true;
+    public bool KeepDesktopIconsVisible { get; set; } = true;
+    public bool AutoHideSidebar { get; set; }
 
     /// <summary>"left" or "right" — which screen edge the sidebar docks to.</summary>
     public string SidebarSide { get; set; } = "right";
@@ -20,7 +22,7 @@ public class AppConfig
     /// </summary>
     public string SidebarMonitorDeviceName { get; set; } = string.Empty;
 
-    /// <summary>"en", "fr", "es" or "ja" — UI language (default English).</summary>
+    /// <summary>"en", "fr", "es", "ja" or "it" — UI language (default English).</summary>
     public string Language { get; set; } = "en";
 
     /// <summary>Update version the user dismissed (silent prompt snooze).</summary>

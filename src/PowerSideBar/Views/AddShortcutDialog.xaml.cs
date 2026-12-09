@@ -11,6 +11,7 @@ namespace PowerSideBar.Views;
 public partial class AddShortcutDialog : Window
 {
     private string _customIconPath = string.Empty;
+    private string _executablePath = string.Empty;
     public ShortcutItem? Result { get; private set; }
 
     public AddShortcutDialog()
@@ -31,19 +32,27 @@ public partial class AddShortcutDialog : Window
             return;
         }
 
-        if (string.IsNullOrEmpty(url))
+        if (string.IsNullOrEmpty(_executablePath) && string.IsNullOrEmpty(url))
         {
             MessageBox.Show(Loc.T("dialog.url_required"), Loc.T("common.validation"), MessageBoxButton.OK, MessageBoxImage.Warning);
             TxtUrl.Focus();
             return;
         }
 
-        url = ConfigService.NormalizeUrl(url);
+        if (!string.IsNullOrEmpty(_executablePath) && !File.Exists(_executablePath))
+        {
+            MessageBox.Show(Loc.T("dialog.executable_invalid"), Loc.T("common.validation"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (string.IsNullOrEmpty(_executablePath))
+            url = ConfigService.NormalizeUrl(url);
 
         Result = new ShortcutItem
         {
             Name = name,
             Url = url,
+            ExecutablePath = _executablePath,
             IconPath = _customIconPath,
         };
 
@@ -55,6 +64,52 @@ public partial class AddShortcutDialog : Window
     {
         DialogResult = false;
         Close();
+    }
+
+    private void BtnBrowseExecutable_Click(object sender, RoutedEventArgs e)
+    {
+        var ofd = new OpenFileDialog
+        {
+            Title = Loc.T("dialog.browse_executable"),
+            Filter = "Applications|*.exe",
+            CheckFileExists = true,
+        };
+
+        if (ofd.ShowDialog() != true)
+            return;
+
+        try
+        {
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(ofd.FileName)
+                ?? throw new InvalidOperationException("The executable does not contain an extractable icon.");
+            var destPath = Path.Combine(ConfigService.IconsCacheFolder, $"app_{Guid.NewGuid():N}.ico");
+            using (var iconStream = File.Create(destPath))
+                icon.Save(iconStream);
+
+            TxtUrl.Clear();
+            _executablePath = ofd.FileName;
+            _customIconPath = destPath;
+            TxtExecutable.Text = ofd.FileName;
+            FaviconPreview.Source = new BitmapImage(new Uri(destPath));
+            if (string.IsNullOrWhiteSpace(TxtName.Text))
+                TxtName.Text = Path.GetFileNameWithoutExtension(ofd.FileName);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(string.Format(Loc.T("dialog.executable_icon_failed"), ex.Message),
+                Loc.T("common.validation"), MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void TxtUrl_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(TxtUrl.Text) || string.IsNullOrEmpty(_executablePath))
+            return;
+
+        _executablePath = string.Empty;
+        _customIconPath = string.Empty;
+        TxtExecutable.Clear();
+        FaviconPreview.Source = null;
     }
 
     private void BtnBrowseIcon_Click(object sender, RoutedEventArgs e)

@@ -70,6 +70,11 @@ public partial class SidebarViewModel : ObservableObject
     public event Action<string>? NavigateRequested;
 
     /// <summary>
+    /// Raised when an executable shortcut is activated.
+    /// </summary>
+    public event Action<ShortcutItem>? ExecutableLaunchRequested;
+
+    /// <summary>
     /// Raised when the sidebar width changes (collapse/expand).
     /// </summary>
     public event Action<int>? WidthChanged;
@@ -155,6 +160,9 @@ public partial class SidebarViewModel : ObservableObject
             foreach (var shortcut in Shortcuts.ToList())
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!string.IsNullOrEmpty(shortcut.ExecutablePath))
+                    continue;
+
                 if (string.IsNullOrEmpty(shortcut.IconPath))
                 {
                     if (!string.IsNullOrEmpty(shortcut.BuiltInType))
@@ -182,6 +190,12 @@ public partial class SidebarViewModel : ObservableObject
     private void SelectShortcut(ShortcutItem? item)
     {
         if (item == null) return;
+
+        if (!string.IsNullOrEmpty(item.ExecutablePath))
+        {
+            ExecutableLaunchRequested?.Invoke(item);
+            return;
+        }
 
         // Toggle: second click on the active shortcut collapses (and may unload the tab)
         if (SelectedShortcut == item && IsExpanded)
@@ -241,11 +255,13 @@ public partial class SidebarViewModel : ObservableObject
         item.Order = Shortcuts.Count;
         Shortcuts.Add(item);
 
-        // Download favicon
-        var iconPath = await _faviconService.GetFaviconAsync(item.Url);
-        if (!string.IsNullOrEmpty(iconPath))
+        if (string.IsNullOrEmpty(item.ExecutablePath))
         {
-            item.IconPath = iconPath;
+            var iconPath = await _faviconService.GetFaviconAsync(item.Url);
+            if (!string.IsNullOrEmpty(iconPath))
+            {
+                item.IconPath = iconPath;
+            }
         }
 
         RebuildDisplayItems();

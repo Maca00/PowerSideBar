@@ -345,6 +345,12 @@
                                    Foreground="White"/>
                     </StackPanel>
                 </Button>
+                <Button DockPanel.Dock="Bottom" Content="{loc:Loc Key=settings.quit}"
+                        Style="{StaticResource GhostButton}"
+                        Foreground="#F08080"
+                        Margin="12,0,12,8"
+                        HorizontalAlignment="Stretch"
+                        Click="BtnQuit_Click"/>
                 <StackPanel>
                     <Button x:Name="NavGeneral" Content="{loc:Loc Key=settings.nav.general}" Style="{StaticResource NavButtonActiveStyle}"
                             Click="Nav_Click" Tag="general"/>
@@ -379,6 +385,10 @@
                                   Style="{StaticResource CheckStyle}"/>
                         <CheckBox x:Name="ChkAdBlock" Content="{loc:Loc Key=settings.ad_block}"
                                   Style="{StaticResource CheckStyle}"/>
+                        <CheckBox x:Name="ChkKeepDesktopIconsVisible" Content="{loc:Loc Key=settings.keep_desktop_icons_visible}"
+                                  Style="{StaticResource CheckStyle}"/>
+                        <CheckBox x:Name="ChkAutoHideSidebar" Content="{loc:Loc Key=settings.auto_hide_sidebar}"
+                                  Style="{StaticResource CheckStyle}"/>
 
                         <TextBlock Text="{loc:Loc Key=settings.language}" Style="{StaticResource FieldLabel}" Margin="0,8,0,10"/>
                         <ComboBox x:Name="CmbLanguage"
@@ -389,6 +399,7 @@
                             <ComboBoxItem Tag="fr" Content="{loc:Loc Key=settings.lang.fr}"/>
                             <ComboBoxItem Tag="es" Content="{loc:Loc Key=settings.lang.es}"/>
                             <ComboBoxItem Tag="ja" Content="{loc:Loc Key=settings.lang.ja}"/>
+                            <ComboBoxItem Tag="it" Content="{loc:Loc Key=settings.lang.it}"/>
                         </ComboBox>
 
                         <TextBlock Text="{loc:Loc Key=settings.bar_side}" Style="{StaticResource FieldLabel}" Margin="0,8,0,10"/>
