@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -53,8 +54,12 @@ public partial class SidebarWindow : Window
     private readonly ExtensionService _extensionService = new();
     private readonly SidebarViewModel _viewModel;
     private readonly CancellationTokenSource _cts = new();
+    private DispatcherTimer? _desktopIconsVisibilityTimer;
+    private DispatcherTimer? _autoHideTimer;
     private HwndSource? _windowSource;
     private bool _isClosing;
+    private bool _isAutoHidden;
+    private bool _isManuallyHidden;
     private bool _cleanedUp;
     private Point _dragStartPoint;
     private bool _suppressNextGroupClick;
@@ -109,6 +114,8 @@ public partial class SidebarWindow : Window
 
     public SidebarViewModel ViewModel => _viewModel;
 
+    private bool _KeepDesktopIconsVisible => _viewModel.GetConfig().KeepDesktopIconsVisible;
+
     public SidebarWindow()
     {
         InitializeComponent();
@@ -117,6 +124,7 @@ public partial class SidebarWindow : Window
         DataContext = _viewModel;
 
         _viewModel.TabSwitchRequested += OnTabSwitchRequested;
+        _viewModel.ExecutableLaunchRequested += OnExecutableLaunchRequested;
         _viewModel.TabRemoved += OnTabRemoved;
         _viewModel.NavigateRequested += OnNavigateRequested;
         _viewModel.NavigationAction += OnNavigationAction;
@@ -134,14 +142,33 @@ public partial class SidebarWindow : Window
 
     private void OnAdBlockChanged(bool enabled) => _adBlockService.IsEnabled = enabled;
 
+    private void OnExecutableLaunchRequested(ShortcutItem item)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(item.ExecutablePath) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(string.Format(Loc.T("dialog.executable_launch_failed"), ex.Message),
+                Loc.T("common.validation"), MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void OnSettingsApplied()
     {
+        var config = _viewModel.GetConfig();
         ApplySidebarSideLayout();
         var monitorChanged = ApplySidebarMonitor();
         _appBarManager.SetDockLeft(IsDockedLeft());
+        _appBarManager.SetKeepDesktopIconsVisible(config.KeepDesktopIconsVisible);
         RelocateSidebar(forceReregister: monitorChanged);
 
-        var config = _viewModel.GetConfig();
+
+        UpdateAutoHideTimer(config.AutoHideSidebar);
+        UpdateDesktopIconsVisibilityMonitor(config.KeepDesktopIconsVisible);
+        if (config.KeepDesktopIconsVisible)
+            _ = RestoreDesktopIconsVisibilityAsync();
 
         UpdateSpotifyFeatureVisibility();
 
@@ -259,6 +286,8 @@ public partial class SidebarWindow : Window
         System.Diagnostics.Debug.WriteLine("=== SidebarWindow OnLoaded START ===");
         
         _viewModel.Initialize();
+        var config = _viewModel.GetConfig();
+        _appBarManager.SetKeepDesktopIconsVisible(config.KeepDesktopIconsVisible);
         ApplySidebarSideLayout();
         ApplySidebarMonitor();
         // Hide disabled Spotify UI immediately (before slow WebView2 init)
@@ -270,6 +299,11 @@ public partial class SidebarWindow : Window
         var widthWpf = _viewModel.CurrentWidth;
         var widthPx = DipToPx(widthWpf, dpiScale);
         _appBarManager.Register(this, widthPx, widthWpf, dpiScale, IsDockedLeft());
+        UpdateAutoHideTimer(config.AutoHideSidebar);
+        var keepDesktopIconsVisible = config.KeepDesktopIconsVisible;
+        UpdateDesktopIconsVisibilityMonitor(keepDesktopIconsVisible);
+        if (keepDesktopIconsVisible)
+            _ = RestoreDesktopIconsVisibilityAsync();
 
         try
         {
@@ -1219,6 +1253,10 @@ public partial class SidebarWindow : Window
 
         StopSpotifyMiniMarquees();
         UninstallMouseHook();
+        _desktopIconsVisibilityTimer?.Stop();
+        _desktopIconsVisibilityTimer = null;
+        _autoHideTimer?.Stop();
+        _autoHideTimer = null;
 
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _windowSource?.RemoveHook(WindowWndProc);
@@ -1283,22 +1321,37 @@ public partial class SidebarWindow : Window
     {
         if (IsVisible)
         {
-            Hide();
-            _appBarManager.Unregister();
-            UninstallMouseHook();
+            _isManuallyHidden = true;
+            _isAutoHidden = false;
+            HideSidebar();
         }
         else
         {
-            Show();
-            var dpiScale = GetPlacementDpiScale();
-            var widthWpf = _viewModel.CurrentWidth;
-            var widthPx = DipToPx(widthWpf, dpiScale);
-            _appBarManager.Register(this, widthPx, widthWpf, dpiScale, IsDockedLeft());
-            if (_viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true)
-                ApplyOverlayMode(true);
-            else
-                SyncMouseHookForOverlay();
+            _isManuallyHidden = false;
+            _isAutoHidden = false;
+            ShowSidebar();
         }
+    }
+
+    private void HideSidebar(bool preserveAppBarReservation = false)
+    {
+        Hide();
+        if (!preserveAppBarReservation)
+            _appBarManager.Unregister();
+        UninstallMouseHook();
+    }
+
+    private void ShowSidebar()
+    {
+        Show();
+        var dpiScale = GetPlacementDpiScale();
+        var widthWpf = _viewModel.CurrentWidth;
+        var widthPx = DipToPx(widthWpf, dpiScale);
+        _appBarManager.Register(this, widthPx, widthWpf, dpiScale, IsDockedLeft());
+        if (_viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true)
+            ApplyOverlayMode(true);
+        else
+            SyncMouseHookForOverlay();
     }
 
     private double GetDpiScale()
@@ -1711,8 +1764,132 @@ public partial class SidebarWindow : Window
         SyncMouseHookForOverlay();
     }
 
+    private void UpdateAutoHideTimer(bool enabled)
+    {
+        if (!enabled)
+        {
+            _autoHideTimer?.Stop();
+            _autoHideTimer = null;
+            if (_isAutoHidden && !_isManuallyHidden && !_isClosing)
+            {
+                _isAutoHidden = false;
+                ShowSidebar();
+            }
+            return;
+        }
+
+        if (_autoHideTimer != null)
+            return;
+
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _autoHideTimer.Tick += (_, _) => CheckAutoHideState();
+        _autoHideTimer.Start();
+    }
+
+    private void CheckAutoHideState()
+    {
+        if (_isClosing || !_viewModel.GetConfig().AutoHideSidebar || _isResizing)
+            return;
+
+        if (!NativeMethods.GetCursorPos(out var cursor))
+            return;
+
+        var monitor = MonitorHelper.Resolve(_viewModel.GetConfig().SidebarMonitorDeviceName).Bounds;
+        var cursorOnMonitor = cursor.X >= monitor.Left && cursor.X < monitor.Right &&
+                              cursor.Y >= monitor.Top && cursor.Y < monitor.Bottom;
+        var atDockEdge = cursorOnMonitor && (IsDockedLeft()
+            ? cursor.X <= monitor.Left + 3
+            : cursor.X >= monitor.Right - 4);
+
+        if (!IsVisible)
+        {
+            if (_isAutoHidden && !_isManuallyHidden && atDockEdge)
+            {
+                _isAutoHidden = false;
+                ShowSidebar();
+            }
+            return;
+        }
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (NativeMethods.GetWindowRect(hwnd, out var windowRect) &&
+            cursor.X >= windowRect.Left && cursor.X < windowRect.Right &&
+            cursor.Y >= windowRect.Top && cursor.Y < windowRect.Bottom)
+            return;
+
+        _isAutoHidden = true;
+        HideSidebar(preserveAppBarReservation: _viewModel.GetConfig().KeepDesktopIconsVisible);
+    }
+
+    private void UpdateDesktopIconsVisibilityMonitor(bool enabled)
+    {
+        if (!enabled)
+        {
+            _desktopIconsVisibilityTimer?.Stop();
+            _desktopIconsVisibilityTimer = null;
+            return;
+        }
+
+        if (_desktopIconsVisibilityTimer != null)
+            return;
+
+        _desktopIconsVisibilityTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _desktopIconsVisibilityTimer.Tick += (_, _) =>
+        {
+            if (_isClosing || !_viewModel.GetConfig().KeepDesktopIconsVisible)
+                return;
+
+            if (!NativeMethods.AreDesktopIconsVisible())
+                NativeMethods.EnsureDesktopIconsVisible();
+        };
+        _desktopIconsVisibilityTimer.Start();
+    }
+
+    private async Task RestoreDesktopIconsVisibilityAsync()
+    {
+        try
+        {
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                if (_isClosing || _cts.IsCancellationRequested ||
+                    !_viewModel.GetConfig().KeepDesktopIconsVisible)
+                    return;
+
+                NativeMethods.EnsureDesktopIconsVisible();
+                MoveDesktopIconsOutsideSidebar();
+                if (attempt < 2)
+                    await Task.Delay(attempt == 0 ? 300 : 1000, _cts.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Sidebar is shutting down.
+        }
+    }
+
+    private void MoveDesktopIconsOutsideSidebar()
+    {
+        var config = _viewModel.GetConfig();
+        if (!config.KeepDesktopIconsVisible || !IsVisible)
+            return;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (!NativeMethods.GetWindowRect(hwnd, out var sidebarRect))
+            return;
+
+        var monitor = MonitorHelper.Resolve(config.SidebarMonitorDeviceName);
+        var movedCount = NativeMethods.MoveDesktopIconsOutsideRect(sidebarRect, monitor.WorkArea, IsDockedLeft());
+        if (movedCount > 0)
+            System.Diagnostics.Debug.WriteLine($"Moved {movedCount} desktop icon(s) outside the sidebar.");
+    }
+
     private void OnAppBarPositionChanged()
     {
+        var keepDesktopIconsVisible = _viewModel.GetConfig().KeepDesktopIconsVisible;
+        UpdateDesktopIconsVisibilityMonitor(keepDesktopIconsVisible);
+        if (keepDesktopIconsVisible)
+            _ = RestoreDesktopIconsVisibilityAsync();
+
         // After AppBar repositions the window (e.g. POSCHANGED), reapply overlay if needed
         if (_viewModel.IsExpanded && _viewModel.SelectedShortcut?.OverlayMode == true)
         {

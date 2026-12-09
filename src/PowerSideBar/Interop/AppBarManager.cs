@@ -19,6 +19,7 @@ internal sealed class AppBarManager
     private bool _isSettingPosition;
     private bool _clampWindowPos = true;
     private bool _liveResize;
+    private bool _keepDesktopIconsVisible;
     private int _currentWidthPx;
     private double _logicalWidthWpf = 50;
     private double _dpiScale = 1.0;
@@ -29,6 +30,31 @@ internal sealed class AppBarManager
 
     public bool IsRegistered => _isRegistered;
     public bool IsDockedLeft => _edge == ABE.LEFT;
+
+    public void SetKeepDesktopIconsVisible(bool keepVisible)
+    {
+        if (_keepDesktopIconsVisible == keepVisible)
+            return;
+
+        _keepDesktopIconsVisible = keepVisible;
+        if (!_isRegistered || _window == null)
+        {
+            _hasLastAppBarRect = false;
+            return;
+        }
+
+        var window = _window;
+        var widthPx = _currentWidthPx;
+        var widthWpf = _logicalWidthWpf;
+        var dpiScale = _dpiScale;
+        var dockLeft = IsDockedLeft;
+        var keepFloating = !_clampWindowPos;
+
+        Unregister();
+        Register(window, widthPx, widthWpf, dpiScale, dockLeft);
+        if (keepFloating)
+            SetOverlayFloating(true);
+    }
 
     /// <summary>
     /// Raised after AppBar repositions the window (e.g. on POSCHANGED notification).
@@ -229,8 +255,25 @@ internal sealed class AppBarManager
             abd.rc = shellRect;
 
             SHAppBarMessage(ABM.QUERYPOS, ref abd);
-            // Restore thickness + full-height edge (drop QUERYPOS vertical shrink).
-            abd.rc = shellRect;
+
+            // Keep the edge chosen by Explorer while restoring the requested width and full height.
+            var queriedRect = abd.rc;
+            if (_edge == ABE.LEFT)
+            {
+                queriedRect.Right = queriedRect.Left + widthPx;
+                queriedRect.Top = monitor.Top;
+                queriedRect.Bottom = monitor.Bottom;
+            }
+            else
+            {
+                queriedRect.Left = queriedRect.Right - widthPx;
+                queriedRect.Top = monitor.Top;
+                queriedRect.Bottom = monitor.Bottom;
+            }
+            abd.rc = queriedRect;
+
+            if (!_keepDesktopIconsVisible)
+                SHAppBarMessage(ABM.SETPOS, ref abd);
 
             var hwndShell = BuildEdgeRect(monitor, visualPx, monitor.Top, monitor.Bottom);
             var hwndRect = ClipToWorkArea(hwndShell, info.WorkArea);
@@ -244,12 +287,6 @@ internal sealed class AppBarManager
                 ApplyWindowRect(hwndRect);
                 return;
             }
-
-            SHAppBarMessage(ABM.SETPOS, ref abd);
-            // Shell may shrink again — re-assert full edge and commit once more so the
-            // secondary-monitor work area tracks our reserved width correctly.
-            abd.rc = shellRect;
-            SHAppBarMessage(ABM.SETPOS, ref abd);
 
             // Refresh work area after reservation so vertical HWND clip matches Explorer.
             info = MonitorHelper.Resolve(_monitorDeviceName);

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.7 - 2026-12-09
+
+### Added
+
+- Application shortcuts: add executable files with their icons detected automatically.
+- Sidebar auto-hide: reveal the sidebar by moving the cursor to the screen edge.
+- General settings: option to keep desktop icons visible while the sidebar is running.
+- Italian UI localization.
+- Settings: added a button to quit the application.
+
+### Fixed
+
+- Weather panel bindings now use the correct view models, including wind arrow rotation.
+
 ## 1.0.6 - 2026-12-08
 
 ### Fixed
