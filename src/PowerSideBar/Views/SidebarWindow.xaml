@@ -164,10 +164,10 @@
                 <!-- Content area: WebView2 tabs + built-in panels stacked -->
                 <Grid Background="#2B2B2B">
                     <Grid x:Name="WebViewContainer"/>
-                    <local:WeatherPanel x:Name="WeatherPanelInstance" Visibility="Collapsed"/>
-                    <local:HuePanel x:Name="HuePanelInstance" Visibility="Collapsed"/>
-                    <local:ShutterPanel x:Name="ShutterPanelInstance" Visibility="Collapsed"/>
-                    <local:SpotifyPanel x:Name="SpotifyPanelInstance" Visibility="Collapsed"/>
+                    <local:WeatherPanel x:Name="WeatherPanelInstance" DataContext="{x:Null}" Visibility="Collapsed"/>
+                    <local:HuePanel x:Name="HuePanelInstance" DataContext="{x:Null}" Visibility="Collapsed"/>
+                    <local:ShutterPanel x:Name="ShutterPanelInstance" DataContext="{x:Null}" Visibility="Collapsed"/>
+                    <local:SpotifyPanel x:Name="SpotifyPanelInstance" DataContext="{x:Null}" Visibility="Collapsed"/>
                 </Grid>
             </DockPanel>
         </Border>

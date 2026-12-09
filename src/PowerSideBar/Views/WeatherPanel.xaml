@@ -8,6 +8,7 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <converters:TempToBrushConverter x:Key="TempToBrush"/>
+        <converters:AngleToRotateTransformConverter x:Key="AngleToRotateTransform"/>
 
         <!-- Fine rounded wind arrow (points right; rotate via RenderTransform when direction is available) -->
         <Style x:Key="WindArrow" TargetType="Path">
@@ -155,11 +156,8 @@
                             <Path Style="{StaticResource WindArrow}" Stroke="#6BA3D6"
                                   Margin="0,0,7,0"
                                   RenderTransformOrigin="0.5,0.5"
-                                  ToolTip="{Binding CurrentWind}">
-                                <Path.RenderTransform>
-                                    <RotateTransform Angle="{Binding CurrentWindArrowAngle}"/>
-                                </Path.RenderTransform>
-                            </Path>
+                                  RenderTransform="{Binding CurrentWindArrowAngle, Converter={StaticResource AngleToRotateTransform}}"
+                                  ToolTip="{Binding CurrentWind}"/>
                             <TextBlock Text="{Binding CurrentWind}" FontSize="13"
                                        Foreground="#D0D6E0" VerticalAlignment="Center"/>
                         </StackPanel>
@@ -228,11 +226,8 @@
                                                     <Path Style="{StaticResource WindArrow}" Stroke="#8B93A7"
                                                           Width="12" Height="9"
                                                           Margin="0,0,5,0"
-                                                          RenderTransformOrigin="0.5,0.5">
-                                                        <Path.RenderTransform>
-                                                            <RotateTransform Angle="{Binding WindArrowAngle}"/>
-                                                        </Path.RenderTransform>
-                                                    </Path>
+                                                          RenderTransformOrigin="0.5,0.5"
+                                                          RenderTransform="{Binding WindArrowAngle, Converter={StaticResource AngleToRotateTransform}}"/>
                                                     <TextBlock FontSize="12" Foreground="#AAB2C0"
                                                                Text="{Binding WindSpeedMax, StringFormat='{}{0:0} km/h'}"
                                                                VerticalAlignment="Center"/>

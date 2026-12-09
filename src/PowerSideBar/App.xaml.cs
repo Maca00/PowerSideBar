@@ -127,11 +127,7 @@ public partial class App : Application
         contextMenu.Items.Add(updateItem);
 
         var quitItem = new System.Windows.Controls.MenuItem { Header = Loc.T("tray.quit") };
-        quitItem.Click += (_, _) =>
-        {
-            _sidebarWindow?.ForceClose();
-            Shutdown();
-        };
+        quitItem.Click += (_, _) => ExitApplication();
         contextMenu.Items.Add(quitItem);
 
         _trayIcon.ContextMenu = contextMenu;
@@ -140,6 +136,12 @@ public partial class App : Application
     }
 
     private SettingsWindow? _settingsWindow;
+
+    public void ExitApplication()
+    {
+        _sidebarWindow?.ForceClose();
+        Shutdown();
+    }
 
     public void OpenSettings()
     {

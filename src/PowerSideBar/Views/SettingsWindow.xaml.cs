@@ -56,6 +56,8 @@ public partial class SettingsWindow : Window
 
         ChkAutoStart.IsChecked = _viewModel.AutoStart;
         ChkAdBlock.IsChecked = _viewModel.AdBlockEnabled;
+        ChkKeepDesktopIconsVisible.IsChecked = _config.KeepDesktopIconsVisible;
+        ChkAutoHideSidebar.IsChecked = _config.AutoHideSidebar;
 
         SelectBarWidth(SnapBarWidth(_config.IconStripWidth));
         SelectSidebarSide(_config.SidebarSide);
@@ -114,6 +116,12 @@ public partial class SettingsWindow : Window
             FileName = "https://ko-fi.com/A8V826XP84",
             UseShellExecute = true
         });
+    }
+
+    private void BtnQuit_Click(object sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app)
+            app.ExitApplication();
     }
 
     private void SelectLanguage(string? language)
@@ -452,6 +460,8 @@ public partial class SettingsWindow : Window
 
         _viewModel.AutoStart = ChkAutoStart.IsChecked == true;
         _viewModel.AdBlockEnabled = ChkAdBlock.IsChecked == true;
+        _config.KeepDesktopIconsVisible = ChkKeepDesktopIconsVisible.IsChecked == true;
+        _config.AutoHideSidebar = ChkAutoHideSidebar.IsChecked == true;
 
         _config.IconStripWidth = GetSelectedBarWidth();
         _config.SidebarSide = GetSelectedSidebarSide();

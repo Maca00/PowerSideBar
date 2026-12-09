@@ -15,6 +15,9 @@ public partial class ShortcutItem : ObservableObject
     private string _url = string.Empty;
 
     [ObservableProperty]
+    private string _executablePath = string.Empty;
+
+    [ObservableProperty]
     private string _iconPath = string.Empty;
 
     [ObservableProperty]
