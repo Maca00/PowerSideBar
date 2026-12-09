@@ -17,14 +17,19 @@
 ## ✨ Features
 
 - **Sidebar browser** — Docked to the right or left of the screen as a Windows AppBar, automatically reserves screen space
-- **Custom shortcuts** — Add/remove websites with automatic favicon download
+- **Website shortcuts** — Add/remove websites with automatic favicon download
+- **Application shortcuts** — Add Windows executables; the app name and icon are picked up automatically
 - **Drag & drop** — Reorder shortcuts by dragging
+- **Auto-hide** — Optionally hide the sidebar and reveal it again by moving the cursor to its screen edge
+- **Desktop icons** — Option to keep desktop icons visible while the sidebar is running
 - **Weather** — Local conditions shown in the bar via Open-Meteo
 - **Philips Hue** — Control lights from the sidebar
 - **Dooya shutters** — Manage motorized Dooya blinds
 - **Spotify** — Play and control music from the bar
 - **Ad blocker** — EasyList-based filtering with automatic updates every 24h
 - **System tray** — Tray icon with context menu (show/hide, auto-start, etc.)
+- **Settings** — Configure the sidebar and quit the application from the settings window
+- **Languages** — English, Italian, French, Spanish, and Japanese
 - **Auto-updates** — Velopack installer + checks from GitHub Releases
 - **Single instance** — Prevents multiple instances via mutex
 - **Dark theme** — Modern dark-mode UI
